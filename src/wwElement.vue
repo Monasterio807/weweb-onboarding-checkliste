@@ -271,6 +271,7 @@
               <span v-else>Checkliste anlegen</span>
               <svg v-if="!creating" class="hrk-icon hrk-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="4" y1="12" x2="19" y2="12"/><polyline points="13,6 19,12 13,18"/></svg>
             </button>
+            <p v-if="keinPunktGewaehlt" class="hrk-field-error" role="status">Wähl mindestens einen Punkt aus.</p>
           </div>
         </div>
       </div>
@@ -294,7 +295,7 @@
             </div>
 
             <!-- Fortschritt -->
-            <div class="oc-prog oc-prog--lg" :aria-label="detailStats.done + ' von ' + detailStats.total + ' Punkte erledigt'">
+            <div v-if="detailStats.total > 0" class="oc-prog oc-prog--lg" :aria-label="detailStats.done + ' von ' + detailStats.total + ' Punkte erledigt'">
               <div class="oc-prog__txt">
                 <span class="hrk-small oc-strong">
                   Fortschritt: {{ detailStats.done }}&thinsp;/&thinsp;{{ detailStats.total }} Punkte erledigt
@@ -320,6 +321,13 @@
           <div class="oc-wrap hrk-state" role="alert" aria-live="assertive">
             <p class="hrk-state__title">{{ itemsError }}</p>
             <button class="oc-bk" @click="loadItems(activeChecklist.id)">Erneut versuchen</button>
+          </div>
+        </div>
+
+        <!-- G5a-32 (A-086): Liste ohne Punkte -->
+        <div v-else-if="items.length === 0" class="oc-band oc-band--grau">
+          <div class="oc-wrap hrk-state" role="status">
+            <p class="hrk-state__title">In dieser Checkliste sind noch keine Punkte.</p>
           </div>
         </div>
 
@@ -531,8 +539,14 @@ export default {
       return this.employees.length === 0 || this.form.employee_id === this.andereWert;
     },
     kannAnlegen() {
+      // G5a-30 (A-086): ohne geladene Vorlagen oder ohne ausgewählten Punkt keine leere Liste.
+      if (this.templateError || this.selectedTemplateIds.size === 0) return false;
       if (this.gewaehlteEmployee) return true;
       return this.freitextAktiv && !!(this.form.employee_name || '').trim();
+    },
+    // G5a-30 (A-086): Hinweis unter dem Knopf, wenn die Vorlagen da sind, aber nichts gewählt ist.
+    keinPunktGewaehlt() {
+      return !this.templatesLoading && !this.templateError && this.selectedTemplateIds.size === 0;
     },
 
     // Sortiert: offen → in_bearbeitung → abgeschlossen
@@ -818,6 +832,8 @@ export default {
     async createChecklist() {
       this.formErrors  = {};
       this.createError = '';
+      // G5a-30 (A-086): auch ein direkter Aufruf legt ohne Punkt keine leere Liste an.
+      if (this.templateError || this.selectedTemplateIds.size === 0) return;
 
       // s2-B04: Person kommt aus der Auswahl (employee_id), Freitext nur als Rückfall.
       const emp = this.gewaehlteEmployee;
