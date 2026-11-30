@@ -51,18 +51,21 @@ function makeVm(contentOverrides = {}) {
 }
 
 /** fetch-Attrappe: antwortet je nach Methode/URL, merkt sich alle Aufrufe. */
-function mockFetch({ itemsStatus = 201, itemsThrow = false, deleteStatus = 204 } = {}) {
+function mockFetch({ itemsStatus = 201, itemsThrow = false, deleteStatus = 200, deleteBody = [{ id: "c1" }], deleteJsonThrows = false } = {}) {
   const calls = [];
   const res = (status, body = []) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   globalThis.fetch = async (url, opts = {}) => {
     const method = opts.method || "GET";
-    calls.push({ method, url: String(url) });
+    calls.push({ method, url: String(url), headers: opts.headers || {} });
+    if (method === "DELETE" && deleteJsonThrows) {
+      return { ok: deleteStatus >= 200 && deleteStatus < 300, status: deleteStatus, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } };
+    }
+    if (method === "DELETE") return res(deleteStatus, deleteBody);
     if (method === "POST" && url.endsWith("/onboarding_checklists")) return res(201, [{ id: "c1" }]);
     if (method === "POST" && url.endsWith("/onboarding_checklist_items")) {
       if (itemsThrow) throw new TypeError("Failed to fetch");
       return res(itemsStatus, []);
     }
-    if (method === "DELETE") return res(deleteStatus, []);
     return res(200, []);
   };
   return calls;
@@ -123,4 +126,53 @@ test("Normalfall: Punkte angelegt, 'created' gemeldet, kein DELETE", async () =>
   assert.equal(calls.filter((c) => c.method === "DELETE").length, 0);
   assert.equal(vm.createError, "");
   assert.equal(vm.emitted.filter((e) => e.payload && e.payload.name === "created").length, 1);
+});
+
+// ─── G5a-31: Rücknahme nur als gelungen melden, wenn die Datenbank eine Zeile gelöscht hat ──
+
+test("G5a-31: DELETE fragt die gelöschte Zeile zurück (Prefer: return=representation)", async () => {
+  const calls = mockFetch({ itemsStatus: 500 });
+  const vm = neueListeVm();
+  await vm.createChecklist();
+
+  const del = calls.find((c) => c.method === "DELETE");
+  assert.ok(del, "DELETE muss gesendet werden");
+  assert.equal(del.headers.Prefer, "return=representation");
+});
+
+test("G5a-31: echte gelöschte Zeile = «Es wurde nichts gespeichert»", async () => {
+  mockFetch({ itemsStatus: 500, deleteStatus: 200, deleteBody: [{ id: "c1" }] });
+  const vm = neueListeVm();
+  await vm.createChecklist();
+
+  assert.match(vm.createError, /Es wurde nichts gespeichert/);
+  assert.doesNotMatch(vm.createError, /nicht zurücknehmen/);
+});
+
+test("G5a-31: DELETE ok, aber keine Zeile gelöscht (RLS) = kein Gut-Zustand, ehrliche Meldung", async () => {
+  mockFetch({ itemsStatus: 500, deleteStatus: 200, deleteBody: [] });
+  const vm = neueListeVm();
+  await vm.createChecklist();
+
+  assert.match(vm.createError, /nicht zurücknehmen/);
+  assert.doesNotMatch(vm.createError, /Es wurde nichts gespeichert/);
+  assert.equal(vm.emitted.filter((e) => e.payload && e.payload.name === "created").length, 0);
+  assert.equal(vm.view, "create");
+});
+
+test("G5a-31: DELETE 204 ohne Inhalt = nicht bestätigt, ehrliche Meldung", async () => {
+  mockFetch({ itemsStatus: 500, deleteStatus: 204, deleteJsonThrows: true });
+  const vm = neueListeVm();
+  await vm.createChecklist();
+
+  assert.match(vm.createError, /nicht zurücknehmen/);
+});
+
+test("G5a-31: Antwort mit fremder Zeile oder keinem Array gilt nicht als Rücknahme", async () => {
+  for (const body of [[{ id: "andere" }], { id: "c1" }, null, "ok"]) {
+    mockFetch({ itemsStatus: 500, deleteStatus: 200, deleteBody: body });
+    const vm = neueListeVm();
+    await vm.createChecklist();
+    assert.match(vm.createError, /nicht zurücknehmen/, `Antwort ${JSON.stringify(body)} darf nicht als gelöscht gelten`);
+  }
 });

@@ -648,6 +648,11 @@ export default {
     },
 
     /* ──────────────────── Hilfsmethoden ──────────────────── */
+    // G5a-31: Rücknahme gilt nur, wenn die Datenbank genau diese Checkliste als gelöscht zurückgibt.
+    ruecknahmeBestaetigt(rows, checklistId) {
+      return Array.isArray(rows) && rows.some((r) => r && String(r.id) === String(checklistId));
+    },
+
     fetchWithTimeout(url, opts, ms = 10000) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), ms);
@@ -972,12 +977,19 @@ export default {
             // und den Fehler zeigen, statt «angelegt» zu melden.
             let zurueck = false;
             try {
+              // G5a-31: PostgREST meldet auch dann 2xx, wenn RLS die Zeile still stehen lässt.
+              // Darum die gelöschte Zeile zurückfragen und nur eine echte Zeile als Rücknahme werten.
               const delRes = await this.fetchWithTimeout(
                 `${this.baseUrl}/rest/v1/onboarding_checklists?id=eq.${encodeURIComponent(checklistId)}`,
-                { method: 'DELETE', headers: { ...this.authHeaders, 'Prefer': 'return=minimal' } }
+                { method: 'DELETE', headers: { ...this.authHeaders, 'Prefer': 'return=representation' } }
               );
-              zurueck = !!delRes.ok;
-              if (!zurueck) console.warn('[onboarding-checkliste] Rücknahme HTTP', delRes.status);
+              if (delRes.ok) {
+                const geloescht = await delRes.json().catch(() => null);
+                zurueck = this.ruecknahmeBestaetigt(geloescht, checklistId);
+                if (!zurueck) console.warn('[onboarding-checkliste] Rücknahme ohne gelöschte Zeile, HTTP', delRes.status);
+              } else {
+                console.warn('[onboarding-checkliste] Rücknahme HTTP', delRes.status);
+              }
             } catch (e) {
               console.warn('[onboarding-checkliste] Rücknahme fehlgeschlagen', e && e.name);
             }
