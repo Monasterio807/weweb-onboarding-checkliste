@@ -293,8 +293,8 @@
               </span>
             </div>
 
-            <!-- Fortschritt -->
-            <div class="oc-prog oc-prog--lg" :aria-label="detailStats.done + ' von ' + detailStats.total + ' Punkte erledigt'">
+            <!-- Fortschritt (Audit 29.12., 35.02: nie «0 / 0», solange die Punkte fehlen) -->
+            <div v-if="!itemsLoading && !itemsError" class="oc-prog oc-prog--lg" :aria-label="detailStats.done + ' von ' + detailStats.total + ' Punkte erledigt'">
               <div class="oc-prog__txt">
                 <span class="hrk-small oc-strong">
                   Fortschritt: {{ detailStats.done }}&thinsp;/&thinsp;{{ detailStats.total }} Punkte erledigt

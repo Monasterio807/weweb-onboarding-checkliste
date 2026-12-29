@@ -176,3 +176,11 @@ test("G5a-31: Antwort mit fremder Zeile oder keinem Array gilt nicht als Rückna
     assert.match(vm.createError, /nicht zurücknehmen/, `Antwort ${JSON.stringify(body)} darf nicht als gelöscht gelten`);
   }
 });
+
+// ─── Audit 29.12. (35.02): keine vorlaeufigen Nullen im Detail ──────────────
+
+test("35.02: der Fortschritt erscheint erst, wenn die Punkte geladen sind (nie bei Laden oder Fehler)", () => {
+  const kopf = sfc.match(/<div[^>]*class="oc-prog oc-prog--lg"[^>]*>/);
+  assert.ok(kopf, "Fortschritt im Detail nicht gefunden");
+  assert.match(kopf[0], /v-if="!itemsLoading && !itemsError"/);
+});
